@@ -69,6 +69,8 @@ type Build struct {
 	fpSeen    map[string]bool // unidades terminadas según las huellas de cargo
 	fpDone    int
 	fpLast    time.Time
+
+	wait *lockWait // cargo parado en un flock (locks.go)
 }
 
 func (b *Build) Label() string {
@@ -432,6 +434,8 @@ func scan(procs map[int]*proc, children map[int][]*proc, builds map[string]*Buil
 	var dtotal int
 	dockerChecked := false
 	alive := map[string]bool{}
+	locks := blockedLocks()
+	owner := map[int]*Build{} // pid -> compilación a la que pertenece
 	for _, p := range procs {
 		if !isCargo(p) {
 			continue
@@ -477,6 +481,7 @@ func scan(procs map[int]*proc, children map[int][]*proc, builds map[string]*Buil
 		var cpu uint64
 		var rss int64
 		var act activity
+		var wait *lockWait
 		n := 0
 		stack := []*proc{p}
 		for len(stack) > 0 {
@@ -485,6 +490,11 @@ func scan(procs map[int]*proc, children map[int][]*proc, builds map[string]*Buil
 			cpu += q.cpu
 			rss += q.rssKB
 			n++
+			owner[q.pid] = b
+			if w, ok := locks[q.pid]; ok && wait == nil && isCargo(q) {
+				w.file = lockedFile(q.pid, w.ino)
+				wait = &w
+			}
 			if q.paused && isJob(q) {
 				act.paused++
 				stack = append(stack, children[q.pid]...)
@@ -583,6 +593,25 @@ func scan(procs map[int]*proc, children map[int][]*proc, builds map[string]*Buil
 		b.lastCPU, b.lastTime = cpu, now
 		b.Phase, b.Activity = act.phase(b, b.Cores)
 		b.Paused = act.paused
+		b.wait = wait
+	}
+	// Las que esperan un flock: se dice cuál y quién lo tiene, que ya se conocen
+	// todas las compilaciones de esta lectura.
+	for _, b := range builds {
+		if b.wait == nil || !alive[b.Key] {
+			continue
+		}
+		holder := ""
+		if h := owner[b.wait.holder]; h != nil && h != b {
+			holder = placeLabel(h.Project, h.Worktree, h.Branch)
+		} else if h == nil && b.wait.holder > 0 {
+			holder = fmt.Sprintf("otro proceso, pid %d", b.wait.holder)
+		}
+		phase, detail := lockPhase(*b.wait, holder)
+		b.Phase = phase
+		if detail != "" {
+			b.Activity = append([]string{detail}, b.Activity...)
+		}
 	}
 	var ended []*Build
 	for k, b := range builds {
