@@ -40,3 +40,20 @@ func TestLockPhase(t *testing.T) {
 		t.Errorf("fase: %q", phase)
 	}
 }
+
+func TestBuildScriptCrate(t *testing.T) {
+	for path, want := range map[string]string{
+		"/t/debug/build/serde-1a2b3c/build-script-build":                   "serde",
+		"/t/debug/build/demo_a/766201ab8a65819c/out/build_script_build":    "demo_a",
+		"/t/debug/build/aws-lc-sys/3933/out/build_script_build.kache-real": "aws-lc-sys",
+	} {
+		if got := buildScriptCrate(path); got != want {
+			t.Errorf("%s: %q, quería %q", path, got, want)
+		}
+	}
+	for comm, want := range map[string]bool{"build-script-bu": true, "build_script_bu": true, "rustc": false} {
+		if got := isBuildScript(&proc{comm: comm}); got != want {
+			t.Errorf("%s: %v", comm, got)
+		}
+	}
+}

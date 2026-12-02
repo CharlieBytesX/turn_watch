@@ -351,9 +351,16 @@ func describe(root *proc, docker bool, dproj string, dtotal int, ddir string) (p
 	return project, worktree, branch, strings.Join(parts, " · "), total
 }
 
-// buildScriptCrate: …/build/<crate>-<hash>/build-script-build -> <crate>
+// buildScriptCrate: el crate de un build.rs que corre, por su ruta:
+//
+//	…/build/<crate>-<hash>/build-script-build          -> <crate>
+//	…/build/<crate>/<hash>/out/build_script_build[.…]  -> <crate> (cargo nuevo)
 func buildScriptCrate(path string) string {
-	d := filepath.Base(filepath.Dir(path))
+	dir := filepath.Dir(path)
+	if filepath.Base(dir) == "out" {
+		return filepath.Base(filepath.Dir(filepath.Dir(dir)))
+	}
+	d := filepath.Base(dir)
 	if i := strings.LastIndexByte(d, '-'); i > 0 {
 		return d[:i]
 	}
@@ -542,7 +549,7 @@ func scan(procs map[int]*proc, children map[int][]*proc, builds map[string]*Buil
 				if !hasRustc {
 					act.cached = append(act.cached, c)
 				}
-			case strings.HasPrefix(q.comm, "build-script"):
+			case isBuildScript(q):
 				act.scripts = append(act.scripts, buildScriptCrate(q.loadArgs()[0]))
 			case isNativeCompiler(q):
 				act.native++
@@ -623,6 +630,12 @@ func scan(procs map[int]*proc, children map[int][]*proc, builds map[string]*Buil
 		}
 	}
 	return ended
+}
+
+// isBuildScript: un build.rs corriendo (build-script-build o, en cargo nuevo,
+// build_script_build; comm va recortado a 15 letras).
+func isBuildScript(p *proc) bool {
+	return strings.HasPrefix(p.comm, "build-script") || strings.HasPrefix(p.comm, "build_script")
 }
 
 func isLinker(p *proc) bool {

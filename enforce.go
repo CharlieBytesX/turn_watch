@@ -33,7 +33,7 @@ func isJob(p *proc) bool {
 	case "rustc", "cc1", "cc1plus":
 		return true
 	}
-	return strings.HasPrefix(p.comm, "build-script")
+	return isBuildScript(p)
 }
 
 type stoppedProc struct {
